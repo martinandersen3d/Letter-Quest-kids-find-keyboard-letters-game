@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Pinball Bogstaver</title>
+	<link rel="stylesheet" href="pinball.css">
+</head>
+<body>
+	<main class="page">
+		<header class="topbar">
+			<span class="top-label">Bogstaver i spil:</span>
+			<span class="letters-top" id="lettersTop"></span>
+		</header>
+
+		<canvas id="gameCanvas" aria-label="Pinball bogstav spil"></canvas>
+
+		<nav class="controls" aria-label="Flipper knapper">
+			<button class="ctrl-btn" id="btnLeft" type="button" aria-label="Venstre flipper">◀</button>
+			<button class="ctrl-btn" id="btnRight" type="button" aria-label="Højre flipper">▶</button>
+		</nav>
+	</main>
+
+	<audio id="audioPlayer"></audio>
+	<script src="disable-right-click.js"></script>
+	<script src="pinball.js"></script>
+</body>
+</html>

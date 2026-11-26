@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Motorcycle Drop</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #bfe4fa; font-family: system-ui, sans-serif;
+    user-select: none; -webkit-user-select: none; touch-action: none; }
+  #game { position: fixed; inset: 0; display: flex; flex-direction: column; }
+  #stage { position: relative; flex: 1; min-height: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #hud { position: absolute; top: 8px; left: 12px; right: 12px; display: flex; justify-content: space-between;
+    align-items: center; font-weight: 700; font-size: 18px; color: #222; pointer-events: none; }
+  #flip { pointer-events: auto; border: 2px solid #222; background: #fff; border-radius: 10px; font-size: 18px;
+    padding: 2px 10px; cursor: pointer; }
+  #help { position: absolute; top: 44px; left: 50%; transform: translateX(-50%); max-width: 92%; text-align: center;
+    background: rgba(17,17,17,.85); color: #fff; padding: 8px 16px; border-radius: 14px; font-size: clamp(14px, 3.5vw, 20px);
+    pointer-events: none; transition: opacity .8s; }
+  #help.gone { opacity: 0; }
+  #overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: flex-start; padding-top: 12vh; text-align: center; color: #111; pointer-events: none; }
+  #overlay h1 { margin: 0 0 8px; font-size: clamp(28px, 7vw, 56px); }
+  #overlay p { margin: 4px 0 24px; font-size: clamp(16px, 3.5vw, 22px); }
+  #overlay h1, #overlay p { text-shadow: 0 0 8px #fff, 0 0 16px #fff; }
+  #overlay.hidden { display: none; }
+  #startBtn { pointer-events: auto; border: 0; border-radius: 28px; background: #e63946; color: #fff; cursor: pointer;
+    font-size: clamp(32px, 9vw, 64px); font-weight: 800; padding: 0.4em 1.4em; box-shadow: 0 8px 0 #9d1f2a;
+    opacity: 0; transition: opacity .5s; }
+  #startBtn:active { transform: translateY(4px); box-shadow: 0 4px 0 #9d1f2a; }
+  #overlay.ready #startBtn { opacity: 1; }
+  #controls { display: none; height: 26vh; min-height: 120px; gap: 10px; padding: 10px 10px calc(10px + env(safe-area-inset-bottom));
+    background: #bfe4fa; touch-action: none; }
+  #controls button { flex: 1; border: 0; border-radius: 22px; background: #4a2a14; color: #fff; font-size: 14vw;
+    line-height: 1; touch-action: none; pointer-events: none; }
+  #controls button.down { background: #e63946; }
+  @media (hover: none) and (pointer: coarse) { #controls { display: flex; } }
+  body.touch #controls { display: flex; }
+</style>
+</head>
+<body>
+<div id="game">
+  <div id="stage">
+    <canvas id="c"></canvas>
+    <div id="hud">
+      <span id="level">Level 1</span>
+      <span id="time">0.0s</span>
+      <button id="flip" title="Flip the emoji direction (F)">⇄ 🏍️</button>
+    </div>
+    <div id="help">← → or A D to steer · drive into the letters · find the 🏁</div>
+    <div id="overlay" class="hidden">
+      <h1 id="ovTitle"></h1>
+      <p id="ovText"></p>
+      <button id="startBtn">▶ Start</button>
+    </div>
+  </div>
+  <div id="controls">
+    <button id="btnL" aria-label="Left">◀</button>
+    <button id="btnR" aria-label="Right">▶</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const W = 700;            // logical world width
+  const BIKE = 64;          // emoji size
+  const GRAVITY = 1500;
+  const MAX_SPEED = 320;
+  const SPACING = 150;
+  const EMOJI = '🏍️';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const overlay = document.getElementById('overlay');
+  const ovTitle = document.getElementById('ovTitle');
+  const ovText = document.getElementById('ovText');
+  const levelEl = document.getElementById('level');
+  const timeEl = document.getElementById('time');
+
+  // Most emoji fonts draw the motorcycle facing left; the flip button fixes fonts that don't.
+  let emojiFacesLeft = localStorage.getItem('motoEmojiFacesLeft') !== 'false';
+
+  const keys = { left: false, right: false };
+  let scale = 1, viewH = 600;
+
+  function resize() {
+    const r = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = r.width * dpr;
+    canvas.height = r.height * dpr;
+    scale = canvas.width / W;
+    viewH = canvas.height / scale;
+  }
+  window.addEventListener('resize', resize);
+
+  // ---------- letters ----------
+  const LETTERS = 'abcdefghijklmnopqrstuvwxyzæøå'.split('');
+  let deck = [];
+  function nextLetter() {
+    if (!deck.length) {
+      deck = LETTERS.slice();
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+      }
+    }
+    return deck.pop();
+  }
+  const audio = new Audio();
+  function playLetter(ch) {
+    audio.muted = false;
+    audio.src = 'audio-alphabet/' + ch + '.ogg';
+    audio.play().catch(() => {});
+  }
+
+  // ---------- level generation ----------
+  function buildLevel(level) {
+    const count = Math.min(5 + level * 2, 26);
+    const baseW = Math.max(120, 330 - level * 22);
+    const bars = [];
+    let y = 260;
+    let prev = { x: (W - 320) / 2, y, w: 320 };
+    bars.push(prev);
+    for (let i = 1; i < count; i++) {
+      y += SPACING;
+      const w = Math.round(baseW * (0.75 + Math.random() * 0.5));
+      let useLeft = Math.random() < 0.5;
+      let edge = useLeft ? prev.x : prev.x + prev.w;
+      if (edge < 60) edge = prev.x + prev.w;
+      if (edge > W - 60) edge = prev.x;
+      let x = edge - w * (0.35 + Math.random() * 0.3);
+      x = Math.max(4, Math.min(W - w - 4, x));
+      prev = { x, y, w };
+      bars.push(prev);
+    }
+    y += SPACING;
+    bars.push({ x: 0, y, w: W, finish: true, flag: { x: 80 + Math.random() * (W - 160) } });
+    for (const bar of bars) {
+      if (bar.finish) continue;
+      bar.letter = { char: nextLetter(), x: bar.x + bar.w * (0.25 + Math.random() * 0.5), got: 0 };
+    }
+    // the bike starts in the middle of the first bar, so keep its letter off that spot
+    const s = bars[0];
+    s.letter.x = s.x + s.w * (Math.random() < 0.5 ? 0.2 : 0.8);
+
+    // only some levels have a man, standing on one random bar on the side opposite its letter
+    if (Math.random() < 0.5) {
+      const bar = bars[1 + Math.floor(Math.random() * (bars.length - 2))];
+      const letterOnLeft = bar.letter.x < bar.x + bar.w / 2;
+      const f = 0.78 + Math.random() * 0.14;
+      bar.man = { x: bar.x + bar.w * (letterOnLeft ? f : 1 - f), hit: 0, dir: 1, bits: [] };
+    }
+    return bars;
+  }
+
+  // ---------- the man ----------
+  const MAN = '🧍‍♂️';
+  const EXPLOSION = '💥';
+  let shakeUntil = 0;
+
+  function bang() {
+    try {
+      const ac = bang.ac || (bang.ac = new (window.AudioContext || window.webkitAudioContext)());
+      const len = Math.floor(ac.sampleRate * 0.5);
+      const buf = ac.createBuffer(1, len, ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+      const src = ac.createBufferSource();
+      const lp = ac.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 900;
+      src.buffer = buf;
+      src.connect(lp).connect(ac.destination);
+      src.start();
+    } catch (e) { /* sound is optional */ }
+  }
+
+  function hitMan(man, bikeDir) {
+    man.hit = performance.now();
+    man.dir = bikeDir || 1;
+    for (let i = 0; i < 7; i++) {
+      man.bits.push({ dx: (Math.random() - 0.5) * 100, dy: -10 - Math.random() * 60, delay: i * 0.12,
+        size: 40 + Math.random() * 40, rot: (Math.random() - 0.5) * 1.2 });
+    }
+    shakeUntil = man.hit + 700;
+    bang();
+  }
+
+  function easeOutBounce(x) {
+    const n = 7.5625, d = 2.75;
+    if (x < 1 / d) return n * x * x;
+    if (x < 2 / d) return n * (x -= 1.5 / d) * x + 0.75;
+    if (x < 2.5 / d) return n * (x -= 2.25 / d) * x + 0.9375;
+    return n * (x -= 2.625 / d) * x + 0.984375;
+  }
+
+  function drawMan(bar) {
+    const m = bar.man;
+    const t = m.hit ? (performance.now() - m.hit) / 1000 : 0;
+    const fall = Math.min(1, Math.max(0, (t - 0.35) / 0.8));
+    const font = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#000';
+
+    // he tips over around his feet, away from the bike
+    ctx.save();
+    ctx.translate(m.x, bar.y);
+    ctx.rotate(m.dir * (Math.PI / 2) * easeOutBounce(fall));
+    ctx.font = '56px ' + font;
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(MAN, 0, 4);
+    ctx.restore();
+
+    for (const p of m.bits) {
+      const k = (t - p.delay) / 0.45;
+      if (k < 0 || k > 1) continue;
+      ctx.save();
+      ctx.globalAlpha = 1 - k * k;
+      ctx.translate(m.x + p.dx, bar.y - 30 + p.dy);
+      ctx.rotate(p.rot);
+      ctx.font = Math.round(p.size * (0.3 + 1.2 * Math.sin(k * Math.PI))) + 'px ' + font;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(EXPLOSION, 0, 0);
+      ctx.restore();
+    }
+  }
+
+  // ---------- game state ----------
+  let level = 1, bars, bike, camY, state, elapsed, wonAt = 0, collected = 0;
+
+  function startLevel(n) {
+    level = n;
+    bars = buildLevel(level);
+    const s = bars[0];
+    bike = { x: s.x + s.w / 2, y: s.y, vx: 0, vy: 0, ground: true, facing: 1, tilt: 0 };
+    camY = bike.y - viewH * 0.45;
+    elapsed = 0;
+    particles.length = 0;
+    updateHud();
+  }
+
+  function updateHud() {
+    levelEl.textContent = 'Level ' + level + ' · 🔤 ' + collected;
+  }
+
+  function showOverlay(title, text) {
+    ovTitle.textContent = title;
+    ovText.textContent = text;
+    overlay.classList.remove('ready', 'hidden');
+    // the button fades in after the first fireworks so it is not hit by accident
+    setTimeout(() => { if (state === 'won') overlay.classList.add('ready'); }, 2000);
+  }
+
+  function startNext() {
+    if (state !== 'won' || performance.now() - wonAt < 2000) return;
+    startLevel(level + 1);
+    overlay.classList.add('hidden');
+    state = 'playing';
+  }
+
+  // ---------- fireworks ----------
+  const particles = [];
+  let nextBurst = 0;
+
+  function burst(x, y) {
+    const hue = Math.random() * 360;
+    const n = 46;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.2;
+      const sp = 90 + Math.random() * 170;
+      particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0, ttl: 1.1 + Math.random() * 0.7,
+        color: 'hsl(' + (hue + Math.random() * 40) + ',100%,55%)' });
+    }
+  }
+
+  function updateFireworks(dt) {
+    if (state === 'won') {
+      nextBurst -= dt;
+      if (nextBurst <= 0) {
+        burst(80 + Math.random() * (W - 160), 60 + Math.random() * viewH * 0.5);
+        nextBurst = 0.25 + Math.random() * 0.35;
+      }
+    }
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life += dt;
+      p.vy += 220 * dt;
+      p.vx *= 1 - 1.2 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.life >= p.ttl) particles.splice(i, 1);
+    }
+  }
+
+  function drawFireworks() {
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    for (const p of particles) {
+      ctx.globalAlpha = 1 - p.life / p.ttl;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function supportAt(x, bottom) {
+    for (const b of bars) {
+      if (Math.abs(b.y - bottom) < 1 && x >= b.x && x <= b.x + b.w) return b;
+    }
+    return null;
+  }
+
+  function update(dt) {
+    updateFireworks(dt);
+    if (state !== 'playing') return;
+    elapsed += dt;
+    const b = bike;
+    const dir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+
+    const accel = b.ground ? 1100 : 600;
+    if (dir) {
+      b.vx += dir * accel * dt;
+      b.vx = Math.max(-MAX_SPEED, Math.min(MAX_SPEED, b.vx));
+    } else {
+      const drag = (b.ground ? 700 : 120) * dt;
+      b.vx = Math.abs(b.vx) <= drag ? 0 : b.vx - Math.sign(b.vx) * drag;
+    }
+
+    b.x += b.vx * dt;
+    if (b.x < 16) { b.x = 16; b.vx = 0; }
+    if (b.x > W - 16) { b.x = W - 16; b.vx = 0; }
+
+    if (b.ground) {
+      if (!supportAt(b.x, b.y)) b.ground = false;
+    }
+    if (!b.ground) {
+      const prevBottom = b.y;
+      b.vy += GRAVITY * dt;
+      b.y += b.vy * dt;
+      for (const bar of bars) {
+        if (bar.y >= prevBottom - 0.5 && bar.y <= b.y && b.x >= bar.x && b.x <= bar.x + bar.w) {
+          b.y = bar.y; b.vy = 0; b.ground = true;
+          break;
+        }
+      }
+    }
+
+    // driving into the flag on the bottom bar finishes the level
+    const fin = bars[bars.length - 1];
+    if (b.ground && b.y === fin.y && Math.abs(b.x - fin.flag.x) < 40) {
+      state = 'won';
+      wonAt = performance.now();
+      b.vx = 0;
+      nextBurst = 0;
+      showOverlay('🎉 Level ' + level + ' complete! 🎉', 'Time: ' + elapsed.toFixed(1) + 's');
+      return;
+    }
+
+    // collect letters the motorcycle touches
+    for (const bar of bars) {
+      const l = bar.letter;
+      if (!l || l.got) continue;
+      if (Math.hypot(b.x - l.x, (b.y - 30) - (bar.y - 40)) < 44) {
+        l.got = performance.now();
+        collected++;
+        playLetter(l.char);
+        updateHud();
+      }
+    }
+
+    // driving into the man sets off the explosion
+    for (const bar of bars) {
+      const m = bar.man;
+      if (m && !m.hit && Math.hypot(b.x - m.x, (b.y - 30) - (bar.y - 30)) < 40) {
+        hitMan(m, Math.sign(b.vx) || b.facing);
+      }
+    }
+
+    // 3D turn: facing animates from 1 (right) to -1 (left), passing edge-on in between
+    const want = dir || (Math.abs(b.vx) > 15 ? Math.sign(b.vx) : 0);
+    if (want) {
+      b.facing += Math.sign(want - b.facing) * Math.min(Math.abs(want - b.facing), 7 * dt);
+    }
+    const tiltTarget = b.ground ? (b.vx / MAX_SPEED) * 0.12 : (b.vx / MAX_SPEED) * 0.35 + b.vy * 0.0002;
+    b.tilt += (tiltTarget - b.tilt) * Math.min(1, 10 * dt);
+
+    const target = b.y - viewH * 0.45;
+    camY += (target - camY) * Math.min(1, 6 * dt);
+    timeEl.textContent = elapsed.toFixed(1) + 's';
+  }
+
+  function drawLetter(bar) {
+    const l = bar.letter;
+    let s = 1, alpha = 1;
+    if (l.got) {
+      const t = (performance.now() - l.got) / 350;
+      if (t >= 1) return;
+      s = 1 + t * 0.8;
+      alpha = 1 - t;
+    }
+    const cy = bar.y - 40 + (l.got ? 0 : Math.sin(performance.now() / 300 + l.x) * 3);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(l.x, cy);
+    ctx.scale(s, s);
+    ctx.shadowColor = 'rgba(0,0,0,.15)';
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(0, 0, 26, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#3d82c4';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = '#1a3a6b';
+    ctx.font = 'bold 28px "Arial Rounded MT Bold", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(l.char, 0, 1);
+    ctx.restore();
+  }
+
+  // ---------- drawing ----------
+  function draw() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const sky = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    sky.addColorStop(0, '#4aa8e8');
+    sky.addColorStop(1, '#bfe4fa');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const shaking = performance.now() < shakeUntil;
+    const sx0 = shaking ? (Math.random() - 0.5) * 8 * scale : 0;
+    const sy0 = shaking ? (Math.random() - 0.5) * 8 * scale : 0;
+    ctx.setTransform(scale, 0, 0, scale, sx0, -camY * scale + sy0);
+
+    for (const bar of bars) {
+      if (bar.y < camY - 40 || bar.y > camY + viewH + 40) continue;
+      ctx.fillStyle = '#4a2a14';
+      ctx.beginPath();
+      ctx.roundRect(bar.x, bar.y, bar.w, 16, 3);
+      ctx.fill();
+      ctx.fillStyle = '#6e4325';
+      ctx.fillRect(bar.x + 3, bar.y, bar.w - 6, 4);
+      if (bar.flag) {
+        const waving = state === 'won' ? Math.sin(performance.now() / 120) * 0.15 : 0;
+        ctx.save();
+        ctx.translate(bar.flag.x, bar.y);
+        ctx.rotate(waving);
+        ctx.font = '56px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillStyle = '#000';
+        ctx.fillText('🏁', 0, 4);
+        ctx.restore();
+      }
+      if (bar.letter) drawLetter(bar);
+      if (bar.man) drawMan(bar);
+    }
+
+    const b = bike;
+    const theta = (1 - b.facing) / 2 * Math.PI;      // 0 = right, PI = left
+    const sx = Math.cos(theta) * (emojiFacesLeft ? -1 : 1);
+    const depth = Math.sin(theta);                    // 1 when edge-on
+    ctx.save();
+    ctx.translate(b.x, b.y);
+
+    ctx.fillStyle = 'rgba(0,0,0,.12)';
+    ctx.beginPath();
+    ctx.ellipse(0, 1, BIKE * 0.4 * Math.max(0.35, Math.abs(Math.cos(theta))), 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(0, -BIKE * 0.42);
+    ctx.rotate(b.tilt);
+    ctx.transform(sx, 0, depth * 0.18 * (b.facing >= 0 ? 1 : -1), 1 - depth * 0.06, 0, 0);
+    ctx.font = BIKE + 'px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#000'; // emoji glyphs inherit the fill alpha
+    ctx.fillText(EMOJI, 0, 0);
+    ctx.restore();
+
+    drawFireworks();
+  }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.033, (now - last) / 1000);
+    last = now;
+    update(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- input ----------
+  const keyMap = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right' };
+  window.addEventListener('keydown', e => {
+    if (e.key === 'f' || e.key === 'F') { toggleFlip(); return; }
+    if (e.key === 'r' || e.key === 'R') { startLevel(level); state = 'playing'; overlay.classList.add('hidden'); return; }
+    const k = keyMap[e.key];
+    if (k) { keys[k] = true; e.preventDefault(); }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); startNext(); }
+  });
+  window.addEventListener('keyup', e => { const k = keyMap[e.key]; if (k) keys[k] = false; });
+  window.addEventListener('blur', () => { keys.left = keys.right = false; });
+  document.getElementById('startBtn').addEventListener('click', startNext);
+
+  // One handler for the whole control bar so sliding a thumb between ◀ and ▶ works and both can be multi-touched.
+  const controls = document.getElementById('controls');
+  const btnL = document.getElementById('btnL');
+  const btnR = document.getElementById('btnR');
+  const touches = new Map();
+
+  function sideAt(x) {
+    const r = controls.getBoundingClientRect();
+    return x < r.left + r.width / 2 ? 'left' : 'right';
+  }
+  function syncTouchKeys() {
+    const sides = new Set(touches.values());
+    keys.left = sides.has('left');
+    keys.right = sides.has('right');
+    btnL.classList.toggle('down', keys.left);
+    btnR.classList.toggle('down', keys.right);
+  }
+  controls.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    controls.setPointerCapture(e.pointerId);
+    touches.set(e.pointerId, sideAt(e.clientX));
+    syncTouchKeys();
+    unlockAudio();
+  });
+  controls.addEventListener('pointermove', e => {
+    if (!touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, sideAt(e.clientX));
+    syncTouchKeys();
+  });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => controls.addEventListener(t, e => {
+    touches.delete(e.pointerId);
+    syncTouchKeys();
+  }));
+
+  // Mobile browsers only allow audio after a user gesture, so unlock it once with a muted play.
+  let audioUnlocked = false;
+  function unlockAudio() {
+    if (audioUnlocked) return;
+    audioUnlocked = true;
+    audio.muted = true;
+    audio.src = 'audio-alphabet/a.ogg';
+    audio.play().then(() => { if (audio.muted) audio.pause(); audio.muted = false; }).catch(() => { audio.muted = false; });
+  }
+  window.addEventListener('pointerdown', unlockAudio);
+  window.addEventListener('keydown', unlockAudio);
+
+  function toggleFlip() {
+    emojiFacesLeft = !emojiFacesLeft;
+    localStorage.setItem('motoEmojiFacesLeft', emojiFacesLeft);
+  }
+  const flipBtn = document.getElementById('flip');
+  flipBtn.addEventListener('pointerdown', e => e.stopPropagation());
+  flipBtn.addEventListener('click', toggleFlip);
+
+  if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+    document.body.classList.add('touch');
+    document.getElementById('help').textContent = 'Hold ◀ ▶ to steer · drive into the letters · find the 🏁';
+  }
+  document.addEventListener('contextmenu', e => e.preventDefault());
+
+  resize();
+  state = 'playing';
+  startLevel(1);
+  setTimeout(() => document.getElementById('help').classList.add('gone'), 10000);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
