@@ -67,6 +67,8 @@
   const BIKE = 64;          // emoji size
   const GRAVITY = 1500;
   const MAX_SPEED = 320;
+  const AIR_MAX_SPEED = 170;
+  const WALL_STOP = 30;     // how close to a wall the bike can get
   const SPACING = 150;
   const EMOJI = '🏍️';
 
@@ -117,21 +119,35 @@
   // ---------- level generation ----------
   function buildLevel(level) {
     const count = Math.min(5 + level * 2, 26);
-    const baseW = Math.max(120, 330 - level * 22);
+    const baseW = Math.max(200, 340 - level * 14);
     const bars = [];
     let y = 260;
+
+    // Every bar has one open end and one blocked end (a wall), so the bike can only drop off the open end.
+    // The next bar is always placed so it reaches well past that open end, which means every drop lands on it.
+    function pickOpenSide(bar) {
+      const sides = [];
+      if (bar.x + bar.w <= W - 104) sides.push('right');
+      if (bar.x >= 104) sides.push('left');
+      bar.open = sides[Math.floor(Math.random() * sides.length)];
+    }
+
     let prev = { x: (W - 320) / 2, y, w: 320 };
+    pickOpenSide(prev);
     bars.push(prev);
     for (let i = 1; i < count; i++) {
       y += SPACING;
-      const w = Math.round(baseW * (0.75 + Math.random() * 0.5));
-      let useLeft = Math.random() < 0.5;
-      let edge = useLeft ? prev.x : prev.x + prev.w;
-      if (edge < 60) edge = prev.x + prev.w;
-      if (edge > W - 60) edge = prev.x;
-      let x = edge - w * (0.35 + Math.random() * 0.3);
-      x = Math.max(4, Math.min(W - w - 4, x));
+      const w = Math.round(Math.max(190, baseW * (0.9 + Math.random() * 0.2)));
+      const inward = 70 + Math.random() * Math.min(40, w - 180);
+      let x;
+      if (prev.open === 'right') {
+        const e = prev.x + prev.w;
+        x = Math.min(e - inward, W - 4 - w);
+      } else {
+        x = Math.max(prev.x + inward - w, 4);
+      }
       prev = { x, y, w };
+      pickOpenSide(prev);
       bars.push(prev);
     }
     y += SPACING;
@@ -319,19 +335,26 @@
     const b = bike;
     const dir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
 
-    const accel = b.ground ? 1100 : 600;
+    const accel = b.ground ? 1100 : 400;
     if (dir) {
       b.vx += dir * accel * dt;
       b.vx = Math.max(-MAX_SPEED, Math.min(MAX_SPEED, b.vx));
     } else {
-      const drag = (b.ground ? 700 : 120) * dt;
+      const drag = (b.ground ? 700 : 300) * dt;
       b.vx = Math.abs(b.vx) <= drag ? 0 : b.vx - Math.sign(b.vx) * drag;
     }
+    // limited sideways speed in the air keeps every drop short enough to land on the next bar
+    if (!b.ground) b.vx = Math.max(-AIR_MAX_SPEED, Math.min(AIR_MAX_SPEED, b.vx));
 
+    const stand = b.ground ? supportAt(b.x, b.y) : null;
     b.x += b.vx * dt;
     if (b.x < 16) { b.x = 16; b.vx = 0; }
     if (b.x > W - 16) { b.x = W - 16; b.vx = 0; }
-
+    if (stand) {
+      // the blocked end of a bar is a wall
+      if (stand.open === 'right' && b.x < stand.x + WALL_STOP) { b.x = stand.x + WALL_STOP; b.vx = 0; }
+      if (stand.open === 'left' && b.x > stand.x + stand.w - WALL_STOP) { b.x = stand.x + stand.w - WALL_STOP; b.vx = 0; }
+    }
     if (b.ground) {
       if (!supportAt(b.x, b.y)) b.ground = false;
     }
@@ -444,6 +467,16 @@
       ctx.fill();
       ctx.fillStyle = '#6e4325';
       ctx.fillRect(bar.x + 3, bar.y, bar.w - 6, 4);
+      if (bar.open) {
+        // wall on the blocked end
+        const wx = bar.open === 'right' ? bar.x : bar.x + bar.w - 14;
+        ctx.fillStyle = '#4a2a14';
+        ctx.beginPath();
+        ctx.roundRect(wx, bar.y - 40, 14, 44, 4);
+        ctx.fill();
+        ctx.fillStyle = '#e63946';
+        ctx.fillRect(wx, bar.y - 40, 14, 8);
+      }
       if (bar.flag) {
         const waving = state === 'won' ? Math.sin(performance.now() / 120) * 0.15 : 0;
         ctx.save();
