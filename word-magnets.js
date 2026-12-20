@@ -62,6 +62,7 @@ function startWordMagnets() {
     let audioRequest = 0;
     let audioQueue = [];
     let playingSentence = false;
+    let speakingTile = null;
     let tiles = [];
     let sentence = [];
     let drag = null;
@@ -80,8 +81,22 @@ function startWordMagnets() {
         ++audioRequest;
         audioQueue = [];
         playingSentence = false;
+        clearSpeakingWord();
         audioPlayer.pause();
         updatePlayButton();
+    }
+
+    function clearSpeakingWord() {
+        if (!speakingTile) return;
+        speakingTile.element.classList.remove('speaking');
+        speakingTile.element.removeAttribute('aria-current');
+        speakingTile = null;
+    }
+
+    function playSentenceWord(tile) {
+        clearSpeakingWord();
+        speakingTile = tile;
+        playWord(tile.entry.word);
     }
 
     function playWord(word) {
@@ -107,21 +122,35 @@ function startWordMagnets() {
             stopPlayback();
             return;
         }
-        audioQueue = sentence.map(tile => tile.entry.word);
-        const word = audioQueue.shift();
-        if (word === undefined) return;
+        audioQueue = [...sentence];
+        const tile = audioQueue.shift();
+        if (tile === undefined) return;
         playingSentence = true;
         updatePlayButton();
-        playWord(word);
+        playSentenceWord(tile);
+    });
+
+    audioPlayer.addEventListener('playing', () => {
+        if (!playingSentence || !speakingTile || audioPlayer.paused) return;
+        const element = speakingTile.element;
+        element.classList.add('speaking');
+        element.setAttribute('aria-current', 'true');
+        const wordRect = element.getBoundingClientRect();
+        const lineRect = sentenceLine.getBoundingClientRect();
+        if (wordRect.left < lineRect.left + 4) {
+            sentenceLine.scrollLeft += wordRect.left - lineRect.left - 4;
+        } else if (wordRect.right > lineRect.right - 4) {
+            sentenceLine.scrollLeft += wordRect.right - lineRect.right + 4;
+        }
     });
 
     audioPlayer.addEventListener('ended', () => {
         if (!playingSentence || !audioPlayer.ended) return;
-        const word = audioQueue.shift();
-        if (word === undefined) {
+        const tile = audioQueue.shift();
+        if (tile === undefined) {
             stopPlayback();
         } else {
-            playWord(word);
+            playSentenceWord(tile);
         }
     });
 

@@ -74,6 +74,9 @@ Open [word-magnets.html](word-magnets.html) directly in a browser, or choose
   Playback errors are displayed below the board. New rounds stop the current recording.
 - The play button to the right of the sentence line plays every word on the line
   in left-to-right order, including repeats. It is disabled when the line is empty.
+  The word being spoken is highlighted and scrolled into view along the line.
+  Highlighting follows each individual tile, including repeated words, and clears
+  when playback finishes, stops, or fails.
   During playback it becomes a stop button. Editing the sentence, pressing a single
   word, or starting a new round cancels the sequence.
 - Use **30 nye ord** for a fresh round (replaces the current arrangement).
