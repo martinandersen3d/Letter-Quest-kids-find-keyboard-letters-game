@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ordmagneter</title>
+    <link rel="icon" href="favicon.ico">
+    <link rel="stylesheet" href="word-magnets.css">
+</head>
+<body>
+    <main>
+        <header>
+            <div>
+                <a class="back-link" href="index.html">tilbage til spillene</a>
+                <h1>ordmagneter</h1>
+                <p>ord fra 6 sjove sætninger om dyr. bland dem til dine egne historier.</p>
+            </div>
+            <button id="newRound" type="button">30 nye ord</button>
+        </header>
+        <div class="board" id="board" role="region" aria-label="ordtavle">
+            <p class="board-hint">slip ordene tæt på linjen, så snapper de sammen til en sætning.</p>
+            <div id="sentenceLine" class="sentence-line" role="group" aria-label="sætningslinje"></div>
+            <button id="playSentence" class="sentence-play" type="button" aria-label="afspil ordene på linjen" title="afspil ordene på linjen" disabled>
+                <span aria-hidden="true">▶</span>
+            </button>
+        </div>
+        <footer>
+            <p>tryk på et ord for at høre det. træk med mus eller finger. tab vælger et ord, mellemrum afspiller lyd, og enter sætter ordet på linjen eller tager det af. piletaster flytter ord.</p>
+            <p id="status" role="status" aria-live="polite"></p>
+        </footer>
+        <p id="audioFeedback" role="status" aria-live="polite"></p>
+    </main>
+    <audio id="audioPlayer" preload="none"></audio>
+    <script src="word-magnets-data.js"></script>
+    <script src="word-magnets.js"></script>
+</body>
+</html>

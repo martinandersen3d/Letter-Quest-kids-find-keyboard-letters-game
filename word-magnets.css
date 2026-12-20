@@ -1,0 +1,183 @@
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: #ededeb;
+    color: #292929;
+    font-family: Arial, sans-serif;
+}
+
+main {
+    max-width: 1400px;
+    margin: auto;
+    padding: 28px;
+}
+
+header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+    margin-bottom: 24px;
+}
+
+.back-link {
+    color: #575753;
+    font-size: 14px;
+}
+
+h1 {
+    margin: 16px 0 8px;
+    font-size: clamp(28px, 4vw, 42px);
+    font-weight: 500;
+    letter-spacing: -1px;
+}
+
+p {
+    margin: 0;
+    line-height: 1.5;
+}
+
+button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+}
+
+#newRound {
+    background: #292929;
+    color: #fff;
+    border: 0;
+    border-radius: 8px;
+    padding: 14px 20px;
+    white-space: nowrap;
+}
+
+.board {
+    position: relative;
+    height: max(620px, 65vh);
+    background: #e2e2df;
+    border: 1px solid #d2d2ce;
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.board-hint {
+    position: absolute;
+    top: 28px;
+    left: 20px;
+    right: 20px;
+    text-align: center;
+    color: #666660;
+    pointer-events: none;
+    font-size: 14px;
+}
+
+.sentence-line {
+    position: absolute;
+    left: 16px;
+    right: 82px;
+    bottom: 50%;
+    min-height: 62px;
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    padding: 8px 4px 4px;
+    border-bottom: 2px solid #92928a;
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+
+.sentence-play {
+    position: absolute;
+    right: 16px;
+    bottom: calc(50% + 4px);
+    width: 50px;
+    height: 48px;
+    border: 1px solid #92928a;
+    border-radius: 8px;
+    background: #fff;
+    font-size: 22px;
+}
+
+.sentence-play:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.sentence-line:empty::before {
+    content: "din sætning starter her";
+    color: #666660;
+    font-size: 14px;
+    padding-bottom: 8px;
+}
+
+.word {
+    position: absolute;
+    display: block;
+    padding: 9px 13px;
+    border: 1px solid #d0d0cc;
+    border-radius: 2px;
+    background: #fff;
+    color: #242424;
+    font-size: 20px;
+    line-height: 1.2;
+    white-space: nowrap;
+    box-shadow: 1px 3px 3px #00000014;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+}
+
+.word.snapped {
+    position: relative;
+    left: auto;
+    top: auto;
+    flex-shrink: 0;
+}
+
+.word.dragging {
+    cursor: grabbing;
+    box-shadow: 2px 6px 10px #00000026;
+}
+
+button:focus-visible, a:focus-visible {
+    outline: 3px solid #326886;
+    outline-offset: 3px;
+}
+
+footer {
+    display: flex;
+    justify-content: space-between;
+    gap: 20px;
+    margin-top: 14px;
+    font-size: 13px;
+    color: #575753;
+}
+
+#status {
+    flex-shrink: 0;
+}
+
+@media (max-width: 600px) {
+    main {
+        padding: 16px;
+    }
+
+    header {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .word {
+        font-size: 17px;
+        padding: 8px 10px;
+    }
+
+    footer {
+        flex-direction: column;
+        gap: 8px;
+    }
+}
